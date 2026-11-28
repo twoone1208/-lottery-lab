@@ -237,23 +237,20 @@ function modal(title,html){$('#detail-title').textContent=title;$('#detail-conte
 globalThis.openRankFormula=(title,html)=>{modal(title,html);$('#detail-content').scrollTop=0;};
 
 $('#close-detail').addEventListener('click',()=>$('#detail-modal').close());$('#detail-modal').addEventListener('click',e=>{if(e.target===$('#detail-modal')){const b=e.target.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)e.target.close();}});
-function locatedEvidence(r){
+function locatedEvidence(r,transform=null){
  const g=Lotto.games[config.game], hits=new Set(r.occurrences.map(o=>o.locator));
  const cards=result.pairs.map(pair=>{
   const base=pair.base.nums[r.p];
   const raw=r.op==='sum'?[r.value-base]:config.absolute?[...new Set([base-r.value,base+r.value])]:[base-r.value];
-  const outputs=raw.filter(n=>n>=1&&n<=g.max);
-  const opened=pair.target.nums.filter(n=>outputs.includes(n));
-  const balls=(nums,marked,color)=>nums.map((n,i)=>'<span'+(marked(n,i)?' style="background:'+color+'"':'')+'>'+two(n)+'</span>').join('');
-  return `<article class="located-evidence"><strong>${hits.has(pair.locator)?'🟡 命中':'❌ 未中'}</strong>
-   <div>定位 ${esc(pair.locatorRow.date)} · ${two(config.number)}${config.position?'・順'+config.position:'・不限順位'}</div><div class="located-balls located-anchor">${balls(pair.locatorRow.nums,(n,i)=>(n===config.number&&(!config.position||i===config.position-1))||(config.second!=null&&n===config.second),'#087e8b')}</div>
-   <div>準期 ${esc(pair.base.date)} · 公式取碼：順${r.p+1}（${two(base)}）</div><div class="located-balls">${balls(pair.base.nums,(_,i)=>i===r.p,'#9c5600')}</div>
-   <div>目標 ${esc(pair.target.date)}</div><div class="located-balls">${balls(pair.target.nums,n=>opened.includes(n),'#be1536')}</div>
-   <div>${outputs.length?outputs.map(n=>esc(formula(r,base,n))).join('、'):'回推號碼超出彩種範圍'}</div></article>`;
+  const outputs=[...new Set(raw.map(n=>transform?transform(n):n))].filter(n=>Number.isInteger(n)&&n>=1&&n<=g.max);
+  const hit=transform?pair.target.nums.some(n=>outputs.includes(n)):hits.has(pair.locator);
+  const calculation=raw.map(n=>formula(r,base,n)+(transform?' → '+two(transform(n)):'')).join('、');
+  return EvidenceCards.render({sourceDate:pair.locatorRow.date,sourceNumbers:pair.locatorRow.nums,a:config.number,b:config.second,position:config.position,baseDate:pair.base.date,baseNumbers:pair.base.nums,p:r.p,targetDate:pair.target.date,opened:pair.target.nums,outputs,hit,calculation});
  }).join('');
  const current=r.outputs.length?r.outputs.map(n=>esc(formula(r,r.base,n))).join('、'):'回推號碼超出彩種範圍';
- return `<section class="located-rule-detail"><h3>${r.op==='diff'?'差數':'合數'} ${r.value} · 準順${r.p+1}</h3><p>本次：${current}</p><p>歷史命中 ${hits.size}／${result.pairs.length} 組 · 未中 ${result.pairs.length-hits.size} 組</p><button type="button" class="button quiet" data-remember-located="${esc(r.key)}">記住這條版路</button> <button type="button" class="button quiet" data-save-located="${esc(r.key)}" ${r.outputs.length?'':'disabled'}>儲存這組預測</button>${cards}</section>`;
+ return `<section class="located-rule-detail"><h3>${r.op==='diff'?'差數':'合數'} ${r.value} · 準順${r.p+1}</h3><p>${transform?'循環／翻轉支線：下列逐期重新核對，不沿用原公式命中次數。':'本次：'+current}</p>${transform?'':`<p>歷史命中 ${hits.size}／${result.pairs.length} 組 · 未中 ${result.pairs.length-hits.size} 組</p><button type="button" class="button quiet" data-remember-located="${esc(r.key)}">記住這條版路</button> <button type="button" class="button quiet" data-save-located="${esc(r.key)}" ${r.outputs.length?'':'disabled'}>儲存這組預測</button>`}${cards}</section>`;
 }
+globalThis.openLocatedDerivedEvidence=(key,label,branch)=>{const r=result.rules.find(r=>r.key===key);if(!r)return;const max=Lotto.games[config.game].max;const transform=n=>branch==='flip'?CycleFlip.flip(CycleFlip.wrap(n,max),max):CycleFlip.wrap(n,max);modal(label+'・公式與歷史核驗',locatedEvidence(r,transform));};
 function showRule(r){modal('定位公式與歷史核驗',locatedEvidence(r));}
 function showCandidate(n){const c=result.candidates.find(c=>c.number===n);modal('號碼 '+two(n)+' 的推算公式',c.rules.map(locatedEvidence).join(''));}
 function csv(data){return '\uFEFF'+data.map(r=>r.map(v=>'"'+(typeof v==='string'&&/^[=+@-]/.test(v)?"'"+v:String(v??'')).replace(/"/g,'""')+'"').join(',')).join('\r\n');}
@@ -1102,7 +1099,8 @@ function choices(){const game=LottoSearchState().config.game,g=Lotto.games[game]
      const ball=document.createElement('div');ball.className='rank-big-ball';ball.textContent=String(number).padStart(2,'0');
      const note=document.createElement('p');
      note.textContent=label+' · 準碼 '+String(rule.base).padStart(2,'0')+' · 準順'+(rule.p+1)+' · '+(rule.op==='sum'?'合數':'差數')+' '+rule.value+' · '+(raw===wrapped?wrapped:raw+' → '+wrapped)+(number!==wrapped?' → '+number:'');
-     card.append(ball,note);cards.push(card);
+     const detail=document.createElement('button');detail.type='button';detail.className='button quiet';detail.textContent='查看推算公式 ↗';detail.onclick=()=>globalThis.openLocatedDerivedEvidence(rule.key,label,label==='指定翻轉'?'flip':'wrap');
+     card.append(ball,note,detail);cards.push(card);
     }
    }
   }
@@ -1158,7 +1156,7 @@ function choices(){const game=LottoSearchState().config.game,g=Lotto.games[game]
      if(!details.open||shown)return;
      shown=true;
      for(const row of LottoGroupChoice.evaluate(rows,current,context,best.numbers).evidence){
-      add(details,'p',row.source+' → '+row.target+' · '+row.opened.map(n=>String(n).padStart(2,'0')).join('／')+' · '+(row.hit?'命中':'未中'));
+      const card=document.createElement('div');card.innerHTML=EvidenceCards.render({sourceDate:row.source,sourceNumbers:rows.find(r=>r.date===row.source)?.nums||[],a:options.a,b:options.b,position:options.position,targetDate:row.target,opened:row.opened,outputs:best.numbers,hit:row.hit,calculation:best.numbers.map(n=>String(n).padStart(2,'0')).join('／')+' · 至少中'+definition.need+'碼'});details.append(card.firstElementChild);
      }
     });
    }
@@ -1168,4 +1166,4 @@ function choices(){const game=LottoSearchState().config.game,g=Lotto.games[game]
  addEventListener('located-analysis-rendered',()=>queueMicrotask(render));
  render();
 })();
-</script><script type="module" src="member-cloud.mjs?v=portal-2"></script></body></html>
+</script><script src="evidence-cards.js?v=unified-1"></script><script type="module" src="member-cloud.mjs?v=portal-2"></script></body></html>
