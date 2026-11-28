@@ -217,7 +217,7 @@ $$('[data-page]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.p
 function balls(nums,kind=''){return `<div class="draw-group ${kind}">${nums.map(n=>`<span class="number">${two(n)}</span>`).join('')}</div>`;}
 const statuses={'pending':'待開獎 · 已套用公式','backtest':'歷史回測 · 目標已開','no-match':'沒有符合的定位期','no-base':'準期資料不足或尚未開出','retrospective':'事後分析 · 準期已達或超過目標期','no-order':'所選球序尚缺或本期資料待核對','no-data':'此彩種尚未匯入歷史資料'};
 globalThis.LottoSearchState=()=>{let info={dataReady:false};try{info={...CentralDataset.assert(config.game,rows),dataReady:true};}catch{}return {rows:JSON.parse(JSON.stringify(rows)),config:{...config,...info}};};
-globalThis.LottoLocatedState=()=>({state:LottoSearchState(),rules:JSON.parse(JSON.stringify(result.rules)),targetIndex:result.targetIndex,samples:result.pairs.length,statisticsDate:rows[result.statisticsCutoff]?.date||null});
+globalThis.LottoLocatedState=()=>({state:LottoSearchState(),rules:JSON.parse(JSON.stringify(result.rules)),targetIndex:result.targetIndex,pairs:result.pairs,samples:result.pairs.length,statisticsDate:rows[result.statisticsCutoff]?.date||null});
 function run(){try{config=getForm();if(rows.length)rows=Lotto.validate(rows,config.game);CentralDataset.assert(config.game,rows);result=Lotto.analyze(rows,config);$('#input-error').hidden=true;ruleLimit=24;pairLimit=30;render();persist();if(globalThis.refreshMemoryTracker)globalThis.refreshMemoryTracker();}catch(e){$('#input-error').textContent=e.message;$('#input-error').hidden=false;}}
 $('#settings').addEventListener('submit',e=>{e.preventDefault();run();});let timer;$('#settings').addEventListener('change',()=>{clearTimeout(timer);timer=setTimeout(run,120);});
 // 切換雙號模式時取消舊的預設順位限制，避免漏掉同開紀錄。
@@ -239,16 +239,15 @@ globalThis.openRankFormula=(title,html)=>{modal(title,html);$('#detail-content')
 $('#close-detail').addEventListener('click',()=>$('#detail-modal').close());$('#detail-modal').addEventListener('click',e=>{if(e.target===$('#detail-modal')){const b=e.target.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)e.target.close();}});
 function locatedEvidence(r,transform=null){
  const g=Lotto.games[config.game], hits=new Set(r.occurrences.map(o=>o.locator));
- const cards=result.pairs.map(pair=>{
+ const checked=FormulaEvaluation.evaluate(result.pairs.map(pair=>({pair,base:pair.base.nums[r.p],opened:pair.target.nums})),sample=>{const raw=r.op==='sum'?[r.value-sample.base]:config.absolute?[sample.base-r.value,sample.base+r.value]:[sample.base-r.value];return raw.map(n=>transform?transform(n):n);},g.max);
+ const cards=checked.evidence.map(({pair,outputs,hit})=>{
   const base=pair.base.nums[r.p];
   const raw=r.op==='sum'?[r.value-base]:config.absolute?[...new Set([base-r.value,base+r.value])]:[base-r.value];
-  const outputs=[...new Set(raw.map(n=>transform?transform(n):n))].filter(n=>Number.isInteger(n)&&n>=1&&n<=g.max);
-  const hit=transform?pair.target.nums.some(n=>outputs.includes(n)):hits.has(pair.locator);
   const calculation=raw.map(n=>formula(r,base,n)+(transform?' → '+two(transform(n)):'')).join('、');
   return EvidenceCards.render({sourceDate:pair.locatorRow.date,sourceNumbers:pair.locatorRow.nums,a:config.number,b:config.second,position:config.position,baseDate:pair.base.date,baseNumbers:pair.base.nums,p:r.p,targetDate:pair.target.date,opened:pair.target.nums,outputs,hit,calculation});
  }).join('');
  const current=r.outputs.length?r.outputs.map(n=>esc(formula(r,r.base,n))).join('、'):'回推號碼超出彩種範圍';
- return `<section class="located-rule-detail"><h3>${r.op==='diff'?'差數':'合數'} ${r.value} · 準順${r.p+1}</h3><p>${transform?'循環／翻轉支線：下列逐期重新核對，不沿用原公式命中次數。':'本次：'+current}</p>${transform?'':`<p>歷史命中 ${hits.size}／${result.pairs.length} 組 · 未中 ${result.pairs.length-hits.size} 組</p><button type="button" class="button quiet" data-remember-located="${esc(r.key)}">記住這條版路</button> <button type="button" class="button quiet" data-save-located="${esc(r.key)}" ${r.outputs.length?'':'disabled'}>儲存這組預測</button>`}${cards}</section>`;
+ return `<section class="located-rule-detail"><h3>${r.op==='diff'?'差數':'合數'} ${r.value} · 準順${r.p+1}</h3><p>${transform?'循環／翻轉支線：獨立逐期核驗，不沿用原公式成績。':'本次：'+current}</p><p>本支線命中 ${checked.hits}／${checked.samples} 組 · 未中 ${checked.misses} 組；最近 ${checked.recentSamples} 次命中 ${checked.recentHits} 次。</p>${transform?'':`<p>歷史命中 ${hits.size}／${result.pairs.length} 組 · 未中 ${result.pairs.length-hits.size} 組</p><button type="button" class="button quiet" data-remember-located="${esc(r.key)}">記住這條版路</button> <button type="button" class="button quiet" data-save-located="${esc(r.key)}" ${r.outputs.length?'':'disabled'}>儲存這組預測</button>`}${cards}</section>`;
 }
 globalThis.openLocatedDerivedEvidence=(key,label,branch)=>{const r=result.rules.find(r=>r.key===key);if(!r)return;const max=Lotto.games[config.game].max;const transform=n=>branch==='flip'?CycleFlip.flip(CycleFlip.wrap(n,max),max):CycleFlip.wrap(n,max);modal(label+'・公式與歷史核驗',locatedEvidence(r,transform));};
 function showRule(r){modal('定位公式與歷史核驗',locatedEvidence(r));}
@@ -441,7 +440,7 @@ for(let n=1;n<=Math.min(maxN,end-1);n++){yield null;const trigger=targetIndex-n;
 for(const c of conditions)for(const position of [0,ns.indexOf(c.number)+1]){const matches=[];for(let i=first;i+n<end;i++){const a=rows[i]?.nums,b=rows[i+n]?.nums;if(a&&b&&a.includes(c.number)&&(c.second==null||a.includes(c.second))&&(!position||a[position-1]===c.number))matches.push(i);}if(matches.length<3)continue;const freq=Array.from({length:g.max},(_,i)=>({number:i+1,hits:matches.filter(t=>rows[t+n].nums.includes(i+1)).length})).sort((a,b)=>b.hits-a.hits||a.number-b.number);const pool=freq.slice(0,8).map(x=>x.number),groups=[...freq.map(x=>[x.number]),...combinations(pool,2),...combinations(pool,3)];for(const outputs of groups){const won=matches.filter(i=>outputs.some(v=>rows[i+n].nums.includes(v)));yield {sourceDate:rows[trigger].date,sourceIndex:trigger,targetIndex,family:outputs.length===1?'單碼拖牌':outputs.length===2?'二中一':'三中一',label:`${position?'順'+position:'不限順位'}開${c.number}${c.second?'＋'+c.second+'同開':''} → 下${n}期 → ${outputs.join('／')}`,memorySpec:{kind:'drag',a:c.number,b:c.second,position,n,outputs:[...outputs],need:1},condition:c,position,outputs,hits:won.length,samples:matches.length,n,examples:matches.slice(-8).map(i=>({source:rows[i].date,target:rows[i+n].date,base:rows[i].nums.join('／'),opened:rows[i+n].nums.join('／'),hit:outputs.some(v=>rows[i+n].nums.includes(v))}))};}}}
 // 固定期距與準順位的加減公式，由過往目標期交叉運算產生值。
 for(let lag=1;lag<=Math.min(30,end);lag++){yield null;const current=rows[targetIndex-lag];if(!current?.nums)continue;for(let p=0;p<g.count;p++)for(const f of formulas){const tally=new Map(),valid=[];for(let t=lag;t<end;t++){const b=rows[t-lag]?.nums?.[p],target=rows[t]?.nums;if(b==null||!target)continue;valid.push(t);for(const v of new Set(target.map(x=>f.value(b,x,g.max)))){if(!Number.isFinite(v))continue;if(!tally.has(v))tally.set(v,[]);tally.get(v).push(t);}}
-for(const [value,hits]of tally){const outputs=[...new Set(f.outputs(value,current.nums[p],g.max))].filter(x=>Number.isInteger(x)&&x>=1&&x<=g.max);if(!outputs.length)continue;yield {sourceDate:current.date,sourceIndex:targetIndex-lag,targetIndex,family:f.label,label:`上${lag}期順${p+1}，${f.label}值${value}；本次準碼${current.nums[p]} → ${outputs.join('／')}`,memorySpec:{kind:'formula',lag,p,formulaId:f.id,value},outputs,hits:hits.length,samples:valid.length,n:lag,examples:hits.slice(-8).map(t=>({source:rows[t-lag].date,target:rows[t].date,base:rows[t-lag].nums[p],opened:rows[t].nums.join('／'),hit:true})),value};}}}
+for(const [value,hits]of tally){const outputs=[...new Set(f.outputs(value,current.nums[p],g.max))].filter(x=>Number.isInteger(x)&&x>=1&&x<=g.max);if(!outputs.length)continue;yield {sourceDate:current.date,sourceIndex:targetIndex-lag,targetIndex,family:f.label,label:`上${lag}期順${p+1}，${f.label}值${value}；本次準碼${current.nums[p]} → ${outputs.join('／')}`,memorySpec:{kind:'formula',lag,p,formulaId:f.id,value},outputs,...(()=>{const checked=FormulaEvaluation.evaluate(valid.map(t=>({source:rows[t-lag].date,target:rows[t].date,base:rows[t-lag].nums[p],opened:rows[t].nums})),sample=>f.outputs(value,sample.base,g.max),g.max);return {hits:checked.hits,samples:checked.samples,recentHits:checked.recentHits,recentSamples:checked.recentSamples,examples:checked.evidence.slice(-8).map(e=>({...e,opened:e.opened.join('／')}))};})(),n:lag,value};}}}
 // 階梯只算下一個尚未開獎期，使用其前3期學得的共同值；順位不跨界。
 for(let lag=1;lag<=30;lag++){yield null;const source=targetIndex-lag;if(!rows[source]?.nums)continue;for(const dir of [1,-1])for(let p=0;p<g.count;p++){const startPos=p-dir*3;if(startPos<0||startPos>=g.count||end-3<lag)continue;const samples=[];for(let j=0;j<3;j++){const t=targetIndex-3+j,b=rows[t-lag]?.nums?.[startPos+dir*j],target=rows[t]?.nums;if(b==null||!target)break;samples.push({t,b,target});}if(samples.length!==3)continue;for(const f of formulas){let common=null;for(const s of samples){const values=new Set(s.target.map(t=>f.value(s.b,t,g.max)));common=common==null?values:new Set([...common].filter(x=>values.has(x)));}for(const value of common){const outputs=[...new Set(f.outputs(value,rows[source].nums[p],g.max))].filter(x=>Number.isInteger(x)&&x>=1&&x<=g.max);if(!outputs.length)continue;yield {sourceDate:rows[source].date,sourceIndex:source,targetIndex,family:'階梯公式',label:`上${lag}期順${startPos+1}→順${p+1}，${f.label}值${value} → ${outputs.join('／')}`,memorySpec:{kind:'stair',lag,p,formulaId:f.id,value,dir,origin:targetIndex},outputs,hits:3,samples:3,examples:samples.map(s=>({source:rows[s.t-lag].date,target:rows[s.t].date,base:s.b,opened:s.target.join('／'),hit:true})),inSample:true};}}}}
 }
@@ -1086,7 +1085,7 @@ function choices(){const game=LottoSearchState().config.game,g=Lotto.games[game]
 (()=>{
  const box=document.getElementById('located-cycle-candidates');
  function render(){
-  const {state,rules}=globalThis.LottoLocatedState();
+  const {state,rules,pairs}=globalThis.LottoLocatedState();
   const max=Lotto.games[state.config.game].max;
   const cards=[];
   for(const rule of rules){
@@ -1099,8 +1098,10 @@ function choices(){const game=LottoSearchState().config.game,g=Lotto.games[game]
      const ball=document.createElement('div');ball.className='rank-big-ball';ball.textContent=String(number).padStart(2,'0');
      const note=document.createElement('p');
      note.textContent=label+' · 準碼 '+String(rule.base).padStart(2,'0')+' · 準順'+(rule.p+1)+' · '+(rule.op==='sum'?'合數':'差數')+' '+rule.value+' · '+(raw===wrapped?wrapped:raw+' → '+wrapped)+(number!==wrapped?' → '+number:'');
+     const evaluation=FormulaEvaluation.evaluate(pairs.map(pair=>({base:pair.base.nums[rule.p],opened:pair.target.nums})),sample=>{const raw=rule.op==='sum'?[rule.value-sample.base]:state.config.absolute?[sample.base-rule.value,sample.base+rule.value]:[sample.base-rule.value];return raw.map(n=>label==='指定翻轉'?CycleFlip.flip(CycleFlip.wrap(n,max),max):CycleFlip.wrap(n,max));},max);
+     const stats=document.createElement('p');stats.textContent='歷史 '+evaluation.hits+'／'+evaluation.samples+' 組 · 未中 '+evaluation.misses+' 組；最近'+evaluation.recentSamples+'次命中'+evaluation.recentHits+'次。'+(evaluation.eligible?'達基本樣本門檻':'未達推薦門檻，僅供研究');
      const detail=document.createElement('button');detail.type='button';detail.className='button quiet';detail.textContent='查看推算公式 ↗';detail.onclick=()=>globalThis.openLocatedDerivedEvidence(rule.key,label,label==='指定翻轉'?'flip':'wrap');
-     card.append(ball,note,detail);cards.push(card);
+     card.append(ball,note,stats,detail);cards.push(card);
     }
    }
   }
@@ -1166,4 +1167,5 @@ function choices(){const game=LottoSearchState().config.game,g=Lotto.games[game]
  addEventListener('located-analysis-rendered',()=>queueMicrotask(render));
  render();
 })();
-</script><script src="evidence-cards.js?v=unified-1"></script><script type="module" src="member-cloud.mjs?v=portal-2"></script></body></html>
+</script><script src="formula-evaluation.js?v=1"></script><script src="evidence-cards.js?v=unified-1"></script><script type="module" src="member-cloud.mjs?v=portal-2"></script></body></html>
+
