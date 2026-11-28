@@ -246,8 +246,8 @@ function locatedEvidence(r){
   const opened=pair.target.nums.filter(n=>outputs.includes(n));
   const balls=(nums,marked,color)=>nums.map((n,i)=>'<span'+(marked(n,i)?' style="background:'+color+'"':'')+'>'+two(n)+'</span>').join('');
   return `<article class="located-evidence"><strong>${hits.has(pair.locator)?'🟡 命中':'❌ 未中'}</strong>
-   <div>定位 ${esc(pair.locatorRow.date)}</div>
-   <div>準期 ${esc(pair.base.date)} · 順${r.p+1}</div><div class="located-balls">${balls(pair.base.nums,(_,i)=>i===r.p,'#9c5600')}</div>
+   <div>定位 ${esc(pair.locatorRow.date)} · ${two(config.number)}${config.position?'・順'+config.position:'・不限順位'}</div><div class="located-balls located-anchor">${balls(pair.locatorRow.nums,(n,i)=>(n===config.number&&(!config.position||i===config.position-1))||(config.second!=null&&n===config.second),'#087e8b')}</div>
+   <div>準期 ${esc(pair.base.date)} · 公式取碼：順${r.p+1}（${two(base)}）</div><div class="located-balls">${balls(pair.base.nums,(_,i)=>i===r.p,'#9c5600')}</div>
    <div>目標 ${esc(pair.target.date)}</div><div class="located-balls">${balls(pair.target.nums,n=>opened.includes(n),'#be1536')}</div>
    <div>${outputs.length?outputs.map(n=>esc(formula(r,base,n))).join('、'):'回推號碼超出彩種範圍'}</div></article>`;
  }).join('');
